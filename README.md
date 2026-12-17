@@ -41,6 +41,7 @@ file is kept where you want. This make it easy to integrate into your working or
 - **Upload to World Radio League** via its API, without sending a QSO twice
 - **Upload to LoTW** through TQSL
 - **Upload to eQSL.cc**, without sending a QSO twice
+- **QSL label printing** on a Niimbot label printer, with the fields you choose
 - **Auxiliary database rebuild** from Edit menu
 - **GTK4 interface** with resizable column view of logged contacts
 
@@ -127,6 +128,8 @@ You need Internet access for the aux database rebuild.
 | Import data from FLDIGI | Click the **Get** button |
 | Save the contact | Click the **Log** button |
 
+Right click a QSO in the list to edit it, or to look up its call on QRZ.
+
 Fields that are not cleared after logging (QRG, mode, power, summit ref) are
 intentionally kept so you don't have to re-enter them between contacts.
 
@@ -208,6 +211,47 @@ and retried on the next upload. A wrong user name or password, a network error o
 maintenance stops the upload.
 
 The password is stored in your desktop keyring, see [Passwords and API keys](#passwords-and-api-keys).
+
+---
+
+## Printing QSL labels
+
+**QSL → Print labels** prints QSO data on labels to stick on paper QSL cards. llog draws the
+label, and a command you can change prints it. The default command is for a Niimbot B21S on USB,
+using [niimprint](https://github.com/AndBondStyle/niimprint) (a version that knows the `b21s` model)
+in `~/git/niimprint`, with its dependencies installed in `.venv`.
+
+1. Tick the fields you want. Empty fields are left out, and the text is made as large as fits.
+   The preview shows the label of the QSO selected in the main window.
+1. Set the **label size** in mm. The image has 8 pixels per mm.
+1. Check the **print command**, see below.
+1. Print the selected QSO, or all QSOs whose QSL is not sent yet, optionally from a date on.
+1. **Save PNG** saves the label in the preview to a file instead of printing it.
+
+The settings are kept in the configuration file.
+
+With **Mark the QSO as QSL sent** ticked, a QSO is marked when the print command succeeds (exit
+code 0), so the next run skips it. If the command fails, printing stops and that QSO is not
+marked. You can change **QSL sent** and **QSL received** by hand in the QSO editor
+(right click the QSO, then **Edit**).
+
+### The print command
+
+The command is run by the shell (`/bin/sh`) once per label. `%f` is replaced by the PNG file of the
+label. The default is:
+
+```
+PYTHONPATH=~/git/niimprint ~/git/niimprint/.venv/bin/python -m niimprint -m b21s -c usb -a /dev/ttyACM0 -i %f
+```
+
+- `-a` is the serial port of the printer. Don't leave it out if you have other serial devices:
+  niimprint would refuse to choose, or use your rig's port if the printer is not connected.
+  A name in `/dev/serial/by-id/` does not change when you plug in other devices.
+- For Bluetooth, use `-c bluetooth -a <MAC address>`.
+- `-d 1` to `-d 5` sets the density, and `-r 90` rotates the label. The image may be at most
+  384 pixels (48 mm) wide after the rotation.
+
+The command can be at most 254 bytes long. Put a longer one in a script.
 
 ---
 

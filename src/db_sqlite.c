@@ -625,7 +625,7 @@ int db_get_log_entry_by_id(llog_t *llog, log_entry_t *entry) {
   if (sqlite3_prepare_v2(llog->log_db,
                          "SELECT date, UTC, call, rxrst, txrst, rxnr, txnr, rxextra, txextra, QTH, name, "
                          "QRA, QRG, mode, pwr, comment, station, "
-                         "SOTA_REF, S2S_REF, POTA_REF, P2P_REF, WWFF_REF, W2W_REF "
+                         "SOTA_REF, S2S_REF, POTA_REF, P2P_REF, WWFF_REF, W2W_REF, rxQSL, txQSL "
                          "FROM log WHERE rowid=?1;", -1, &stmt, NULL) != SQLITE_OK) {
     printf("Error preparing log entry query: %s\n", sqlite3_errmsg(llog->log_db));
     return llog_stat_err;
@@ -662,6 +662,8 @@ int db_get_log_entry_by_id(llog_t *llog, log_entry_t *entry) {
     LOG_TEXT_COL(20, entry->p2p_ref);
     LOG_TEXT_COL(21, entry->wwff_ref);
     LOG_TEXT_COL(22, entry->w2w_ref);
+    entry->qsl_received = sqlite3_column_int(stmt, 23) != 0;
+    entry->qsl_sent = sqlite3_column_int(stmt, 24) != 0;
     ret_val = llog_stat_ok;
   } else if (ret == SQLITE_DONE) {
     ret_val = llog_no_data;
@@ -727,6 +729,69 @@ int db_update_log_entry(llog_t *llog, log_entry_t *entry) {
 
   sqlite3_finalize(stmt);
   return ret_val;
+}
+
+
+/*Set the QSL card status of a QSO. Separate from db_update_log_entry(), so printing a label
+ * and saving a QSO editor opened earlier don't undo each other.*/
+int db_set_qsl(llog_t *llog, uint64_t log_id, db_qsl_t which, bool value) {
+  sqlite3_stmt *stmt = NULL;
+  int ret_val = llog_stat_ok;
+
+  if (llog->log_db == NULL) {
+    return llog_stat_err;
+  }
+
+  if (sqlite3_prepare_v2(llog->log_db,
+                         which == db_qsl_sent ? "UPDATE log SET txQSL=?1 WHERE rowid=?2;"
+                                              : "UPDATE log SET rxQSL=?1 WHERE rowid=?2;",
+                         -1, &stmt, NULL) != SQLITE_OK) {
+    printf("Error preparing QSL status update: %s\n", sqlite3_errmsg(llog->log_db));
+    return llog_stat_err;
+  }
+
+  sqlite3_bind_int(stmt, 1, value ? 1 : 0);
+  sqlite3_bind_int64(stmt, 2, (sqlite3_int64)log_id);
+
+  if (sqlite3_step(stmt) != SQLITE_DONE) {
+    printf("Error updating QSL status: %s\n", sqlite3_errmsg(llog->log_db));
+    ret_val = llog_stat_err;
+  }
+
+  sqlite3_finalize(stmt);
+  return ret_val;
+}
+
+
+/*Append the rowids (uint64_t) of the QSOs whose QSL is not sent yet, oldest first.
+ * from_date is YYYY-MM-DD, or empty for all QSOs.*/
+int db_get_qsl_unsent(llog_t *llog, const char *from_date, GArray *ids) {
+  sqlite3_stmt *stmt = NULL;
+  int ret;
+
+  if (llog->log_db == NULL) {
+    return llog_stat_err;
+  }
+
+  if (sqlite3_prepare_v2(llog->log_db,
+                         "SELECT rowid FROM log WHERE COALESCE(txQSL, 0) = 0 AND (?1 = '' OR date >= ?1) "
+                         "ORDER BY rowid;", -1, &stmt, NULL) != SQLITE_OK) {
+    printf("Error looking up unsent QSLs: %s\n", sqlite3_errmsg(llog->log_db));
+    return llog_stat_err;
+  }
+
+  sqlite3_bind_text(stmt, 1, from_date, -1, SQLITE_TRANSIENT);
+
+  while ((ret = sqlite3_step(stmt)) == SQLITE_ROW) {
+    uint64_t id = (uint64_t)sqlite3_column_int64(stmt, 0);
+    g_array_append_val(ids, id);
+  }
+  if (ret != SQLITE_DONE) {
+    printf("Error looking up unsent QSLs: %s\n", sqlite3_errmsg(llog->log_db));
+  }
+
+  sqlite3_finalize(stmt);
+  return ret == SQLITE_DONE ? llog_stat_ok : llog_stat_err;
 }
 
 

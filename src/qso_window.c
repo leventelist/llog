@@ -19,7 +19,7 @@
  */
 
 /* Editor for a single QSO of the log table.
- * Opened by double clicking a row of the logged list.
+ * Opened from the right click menu of the logged list.
  */
 
 #include <gtk/gtk.h>
@@ -80,6 +80,8 @@ typedef struct {
   GtkWidget *window;
   GtkWidget *entries[QSO_FIELDS];       /*GtkEntry, or GtkDropDown for qso_kind_mode*/
   GtkWidget *station_dropdown;
+  GtkWidget *qsl_sent_check;
+  GtkWidget *qsl_received_check;
   GArray *station_ids;            /*Station rowids, in dropdown order*/
   llog_t *llog;
   log_entry_t entry;
@@ -248,6 +250,17 @@ static void on_save_clicked(GtkButton *button, gpointer data) {
     return;
   }
 
+  /*Only what was changed here: a label may have been printed since the editor was opened*/
+  gboolean sent = gtk_check_button_get_active(GTK_CHECK_BUTTON(w->qsl_sent_check));
+  gboolean received = gtk_check_button_get_active(GTK_CHECK_BUTTON(w->qsl_received_check));
+
+  if ((sent != w->entry.qsl_sent && db_set_qsl(w->llog, w->entry.id, db_qsl_sent, sent) != llog_stat_ok) ||
+      (received != w->entry.qsl_received &&
+       db_set_qsl(w->llog, w->entry.id, db_qsl_received, received) != llog_stat_ok)) {
+    show_alert(w, "Error saving the QSL status.", "See the console for details.");
+    return;
+  }
+
   llog_add_log_entries();
   gtk_window_close(GTK_WINDOW(w->window));
 }
@@ -402,6 +415,15 @@ void qso_window_open(GtkWindow *parent, llog_t *llog, uint64_t log_id) {
   gtk_label_set_xalign(GTK_LABEL(comment_label), 1.0);
   gtk_grid_attach(GTK_GRID(grid), comment_label, 0, rows, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), w->entries[QSO_FIELDS - 1], 1, rows, 3, 1);
+
+  GtkWidget *qsl_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 20);
+  w->qsl_sent_check = gtk_check_button_new_with_label("QSL sent");
+  w->qsl_received_check = gtk_check_button_new_with_label("QSL received");
+  gtk_check_button_set_active(GTK_CHECK_BUTTON(w->qsl_sent_check), w->entry.qsl_sent);
+  gtk_check_button_set_active(GTK_CHECK_BUTTON(w->qsl_received_check), w->entry.qsl_received);
+  gtk_box_append(GTK_BOX(qsl_box), w->qsl_sent_check);
+  gtk_box_append(GTK_BOX(qsl_box), w->qsl_received_check);
+  gtk_grid_attach(GTK_GRID(grid), qsl_box, 1, rows + 1, 3, 1);
 
   /*Buttons*/
   GtkWidget *button_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);

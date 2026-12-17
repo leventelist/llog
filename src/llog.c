@@ -42,6 +42,11 @@
 #define BUF_SIZ 1024
 #define CND_SIZ 2048
 
+/*The port is given, because niimprint's auto detection may pick the serial port of a rig*/
+#define LABEL_DEFAULT_COMMAND "PYTHONPATH=~/git/niimprint ~/git/niimprint/.venv/bin/python -m niimprint " \
+                              "-m b21s -c usb -a /dev/ttyACM0 -i %f"
+#define LABEL_DEFAULT_FIELDS "call,date,utc,band,mode,txrst,mycall"
+
 static llog_t llog;
 static station_entry_t initial_station;
 
@@ -87,6 +92,12 @@ static config_attribute_t llog_ca[] = {
   { "eqsl_user", CONFIG_String, llog.eqsl_user },
   { "eqsl_password", CONFIG_String, llog_secrets[1].file_value },
   { "eqsl_qth_nickname", CONFIG_String, llog.eqsl_qth_nickname },
+  { "label_command", CONFIG_String, llog.label_command },
+  { "label_fields", CONFIG_String, llog.label_fields },
+  { "label_text", CONFIG_String, llog.label_text },
+  { "label_width_mm", CONFIG_ULLInteger, &llog.label_width_mm },
+  { "label_height_mm", CONFIG_ULLInteger, &llog.label_height_mm },
+  { "label_mark_sent", CONFIG_Boolean, &llog.label_mark_sent },
   { "wsjtx_enabled", CONFIG_Boolean, &llog.wsjtx_enabled },
   { "wsjtx_addr", CONFIG_String, llog.wsjtx_addr },
   { "wsjtx_port", CONFIG_ULLInteger, &llog.wsjtx_port },
@@ -132,6 +143,13 @@ llog_t *llog_set_default(void) {
   llog.eqsl_user[0] = '\0';
   llog.eqsl_password[0] = '\0';
   llog.eqsl_qth_nickname[0] = '\0';
+
+  g_strlcpy(llog.label_command, LABEL_DEFAULT_COMMAND, sizeof(llog.label_command));
+  g_strlcpy(llog.label_fields, LABEL_DEFAULT_FIELDS, sizeof(llog.label_fields));
+  llog.label_text[0] = '\0';
+  llog.label_width_mm = 48;
+  llog.label_height_mm = 30;
+  llog.label_mark_sent = true;
   return &llog;
 }
 

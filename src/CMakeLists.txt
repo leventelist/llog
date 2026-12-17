@@ -22,6 +22,8 @@ set(SOURCES
 	wrl_window.c
 	lotw_window.c
 	eqsl_window.c
+	label.c
+	label_window.c
 	wrl_client.c
 	eqsl_client.c
 	secret_store.c

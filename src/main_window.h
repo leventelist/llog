@@ -37,6 +37,7 @@ void main_window_clear_station_list(void);
 void main_window_select_station(uint64_t id);
 void main_window_reload_stations(void);
 void main_window_clear_modes_list(void);
+uint64_t main_window_get_selected_qso(void);
 void main_window_update_position_labels(position_t *position);
 void main_window_clear_position_labels(void);
 void main_window_wsjtx_status(const wsjtx_status_t *status);

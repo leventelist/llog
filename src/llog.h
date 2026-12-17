@@ -50,6 +50,7 @@
 #define STATION_LEN 256
 #define API_KEY_LEN 256
 #define LOGBOOK_ID_LEN 64
+#define LABEL_STR_LEN VALUESIZE  /*The longest value the config file can hold*/
 
 
 
@@ -179,6 +180,12 @@ typedef struct {
   char eqsl_user[CALL_LEN];             /*eQSL.cc user name*/
   char eqsl_password[API_KEY_LEN];      /*eQSL.cc password*/
   char eqsl_qth_nickname[STATION_LEN];  /*Optional eQSL.cc QTH nickname*/
+  char label_command[LABEL_STR_LEN];    /*Shell command that prints a QSL label, %f is the image*/
+  char label_fields[LABEL_STR_LEN];     /*Fields on the QSL label, comma separated, see label.c*/
+  char label_text[LABEL_STR_LEN];       /*Free text at the bottom of the QSL label*/
+  uint64_t label_width_mm;
+  uint64_t label_height_mm;
+  bool label_mark_sent;                 /*Set QSL sent on the QSOs whose label was printed*/
 } llog_t;
 
 
@@ -219,6 +226,9 @@ typedef struct {
   char p2p_ref[SPW_REF_LEN];
   char wwff_ref[SPW_REF_LEN];
   char w2w_ref[SPW_REF_LEN];
+  /* QSL card status. Only read by db_get_log_entry_by_id(), changed by db_set_qsl() */
+  bool qsl_received;
+  bool qsl_sent;
   uint32_t data_stat;
   sqlite3_stmt *sq3_stmt;
 } log_entry_t;

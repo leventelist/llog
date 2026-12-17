@@ -24,7 +24,13 @@
 
 #include "llog.h"
 #include <stdint.h>
+#include <glib.h>
 
+
+typedef enum {
+  db_qsl_received,
+  db_qsl_sent
+} db_qsl_t;
 
 /*functions*/
 int db_sqlite_init(llog_t *llog);
@@ -35,6 +41,8 @@ int db_check_dup_qso(llog_t *log, log_entry_t *entry);
 int db_get_max_nr(llog_t *llog, log_entry_t *entry, double qrg_mhz);
 int db_get_log_entry_by_id(llog_t *llog, log_entry_t *entry);
 int db_update_log_entry(llog_t *llog, log_entry_t *entry);
+int db_set_qsl(llog_t *llog, uint64_t log_id, db_qsl_t which, bool value);
+int db_get_qsl_unsent(llog_t *llog, const char *from_date, GArray *ids);
 int db_get_station_entry(llog_t *log, station_entry_t *station);
 int db_set_station_entry(llog_t *llog, station_entry_t *station);
 int db_get_station_use_count(llog_t *llog, uint64_t station_id, uint64_t *count);

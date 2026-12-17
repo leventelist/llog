@@ -34,6 +34,7 @@
 #include "wrl_window.h"
 #include "lotw_window.h"
 #include "eqsl_window.h"
+#include "label_window.h"
 #include "preferences_window.h"
 #include "station_window.h"
 #include "qso_window.h"
@@ -42,6 +43,7 @@
 #define LLOG_COLUMNS 16
 #define LLOG_ENTRIES 32
 #define BUFF_SIZ 1024
+#define LIST_ITEM_KEY "llog-list-item"
 
 
 enum {
@@ -100,6 +102,7 @@ typedef struct {
   /*Logged list store*/
   GtkWidget *logged_column_view;                     // Pointer to the logged elemnt list
   GListStore *logged_list_store;
+  GtkWidget *qso_popover;                            // Right click menu of a logged QSO
   GtkTreeSelection *logged_list_selection;
   GtkWidget *search_entry;
   GtkWidget *programme_dropdown;
@@ -368,6 +371,12 @@ static void setup_cb(GtkSignalListItemFactory *factory, GObject  *listitem) {
   gtk_list_item_set_child(GTK_LIST_ITEM(listitem), label);
 }
 
+/*Cells of the logged list remember their list item, so a click can be traced to its QSO*/
+static void setup_logged_cb(GtkSignalListItemFactory *factory, GObject *listitem) {
+  setup_cb(factory, listitem);
+  g_object_set_data(G_OBJECT(gtk_list_item_get_child(GTK_LIST_ITEM(listitem))), LIST_ITEM_KEY, listitem);
+}
+
 static const char *logentry_item_get_call(LogEntryDisplayItem *item) {
   return item->call;
 }
@@ -480,6 +489,7 @@ static void on_export_activate(app_widgets_t *app_wdgts);
 static void on_upload_wrl_activate(app_widgets_t *app_wdgts);
 static void on_upload_lotw_activate(app_widgets_t *app_wdgts);
 static void on_upload_eqsl_activate(app_widgets_t *app_wdgts);
+static void on_qsl_labels_activate(app_widgets_t *app_wdgts);
 static void on_insert_text_uppercase(GtkEditable *editable, const gchar *text, int length, int *position, gpointer user_data);
 static gboolean on_close_request(GtkWindow *window, gpointer user_data);
 static gboolean on_unix_signal(gpointer user_data);
@@ -487,7 +497,9 @@ static void on_rebuild_aux_db_activate(app_widgets_t *app_wdgts);
 static int filter_by_call(void *item, gpointer user_data);
 static void on_search_entry_changed(GtkSearchEntry *entry, gpointer user_data);
 static void on_programme_changed(GtkDropDown *dropdown, GParamSpec *pspec, gpointer user_data);
-static void on_logged_row_activate(GtkColumnView *view, guint position, gpointer user_data);
+static void on_logged_right_click(GtkGestureClick *gesture, int n_press, double x, double y, gpointer user_data);
+static void on_qso_edit_activate(GSimpleAction *action, GVariant *parameter, gpointer user_data);
+static void on_qso_qrz_activate(GSimpleAction *action, GVariant *parameter, gpointer user_data);
 
 
 
@@ -518,17 +530,79 @@ static void on_search_entry_changed(GtkSearchEntry *entry, gpointer user_data) {
   gtk_filter_changed(GTK_FILTER(widgets->call_filter), GTK_FILTER_CHANGE_DIFFERENT);
 }
 
-static void on_logged_row_activate(GtkColumnView *view, guint position, gpointer user_data) {
-  (void)user_data;
-  GListModel *model = G_LIST_MODEL(gtk_column_view_get_model(view));
-  LogEntryDisplayItem *item = g_list_model_get_item(model, position);
+/*The list item of the first cell found in the widget, or NULL*/
+static GtkListItem *find_list_item(GtkWidget *widget) {
+  GtkListItem *listitem = g_object_get_data(G_OBJECT(widget), LIST_ITEM_KEY);
 
+  for (GtkWidget *child = gtk_widget_get_first_child(widget); listitem == NULL && child != NULL;
+       child = gtk_widget_get_next_sibling(child)) {
+    listitem = find_list_item(child);
+  }
+  return listitem;
+}
+
+
+/*Select the QSO under the pointer, and show its menu*/
+static void on_logged_right_click(GtkGestureClick *gesture, int n_press, double x, double y, gpointer user_data) {
+  (void)n_press;
+  (void)user_data;
+  GtkWidget *view = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
+  GtkWidget *row = gtk_widget_pick(view, x, y, GTK_PICK_DEFAULT);
+
+  /*The click may land on the padding around a label, so look for the whole row.
+    There is none on the column titles and below the last QSO.*/
+  while (row != NULL && row != view && strcmp(gtk_widget_get_css_name(row), "row") != 0) {
+    row = gtk_widget_get_parent(row);
+  }
+  if (row == NULL || row == view) {
+    return;
+  }
+
+  GtkListItem *listitem = find_list_item(row);
+  gpointer item = listitem != NULL ? gtk_list_item_get_item(listitem) : NULL;
   if (item == NULL) {
     return;
   }
 
-  qso_window_open(GTK_WINDOW(widgets->main_window), local_llog, g_ascii_strtoull(item->id, NULL, 10));
-  g_object_unref(item);
+  gtk_single_selection_set_selected(GTK_SINGLE_SELECTION(gtk_column_view_get_model(GTK_COLUMN_VIEW(view))),
+                                    gtk_list_item_get_position(listitem));
+
+  /*The menu carries the QSO with it: the list may be reloaded while the menu is open*/
+  LogEntryDisplayItem *qso = LOGENTRYDISPLAY_ITEM(item);
+  GMenu *menu = g_menu_new();
+  GMenuItem *menu_item = g_menu_item_new("Edit", NULL);
+  g_menu_item_set_action_and_target(menu_item, "app.qso_edit", "t",
+                                    (guint64)g_ascii_strtoull(qso->id, NULL, 10));
+  g_menu_append_item(menu, menu_item);
+  g_object_unref(menu_item);
+
+  menu_item = g_menu_item_new("QRZ lookup", NULL);
+  g_menu_item_set_action_and_target(menu_item, "app.qso_qrz", "s", qso->call);
+  g_menu_append_item(menu, menu_item);
+  g_object_unref(menu_item);
+
+  gtk_popover_menu_set_menu_model(GTK_POPOVER_MENU(widgets->qso_popover), G_MENU_MODEL(menu));
+  g_object_unref(menu);
+
+  gtk_popover_set_pointing_to(GTK_POPOVER(widgets->qso_popover), &(GdkRectangle){ (int)x, (int)y, 1, 1 });
+  gtk_popover_popup(GTK_POPOVER(widgets->qso_popover));
+  gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
+}
+
+
+static void on_qso_edit_activate(GSimpleAction *action, GVariant *parameter, gpointer user_data) {
+  (void)action;
+  (void)user_data;
+
+  qso_window_open(GTK_WINDOW(widgets->main_window), local_llog, g_variant_get_uint64(parameter));
+}
+
+
+static void on_qso_qrz_activate(GSimpleAction *action, GVariant *parameter, gpointer user_data) {
+  (void)action;
+  (void)user_data;
+
+  llog_open_qrz_url(g_variant_get_string(parameter, NULL));
 }
 
 static void on_programme_changed(GtkDropDown *dropdown, GParamSpec *pspec, gpointer user_data) {
@@ -552,6 +626,15 @@ static void on_programme_changed(GtkDropDown *dropdown, GParamSpec *pspec, gpoin
   local_llog->programme_id = index;
   strcpy(local_llog->programme_label, programme_config_labels[index]);
   llog_save_config_file();
+}
+
+
+/*Log rowid of the QSO selected in the logged list, 0 if there is none*/
+uint64_t main_window_get_selected_qso(void) {
+  GtkSelectionModel *model = gtk_column_view_get_model(GTK_COLUMN_VIEW(widgets->logged_column_view));
+  gpointer item = gtk_single_selection_get_selected_item(GTK_SINGLE_SELECTION(model));
+
+  return item != NULL ? g_ascii_strtoull(LOGENTRYDISPLAY_ITEM(item)->id, NULL, 10) : 0;
 }
 
 
@@ -692,6 +775,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
 
   selection = gtk_single_selection_new(G_LIST_MODEL(widgets->filtered_list_model));
   widgets->logged_column_view = gtk_column_view_new(GTK_SELECTION_MODEL(selection));
+  g_signal_connect(selection, "notify::selected-item", G_CALLBACK(label_window_selection_changed), NULL);
   g_object_unref(selection);
 
   gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scrolled_window), widgets->logged_column_view);
@@ -700,7 +784,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
   GtkListItemFactory *factory;
 
   factory = gtk_signal_list_item_factory_new();
-  g_signal_connect(factory, "setup", G_CALLBACK(setup_cb), NULL);
+  g_signal_connect(factory, "setup", G_CALLBACK(setup_logged_cb), NULL);
   g_signal_connect(factory, "bind", G_CALLBACK(bind_id_cb), NULL);
   column = gtk_column_view_column_new("Id", factory);
   gtk_column_view_append_column(GTK_COLUMN_VIEW(widgets->logged_column_view), column);
@@ -708,7 +792,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
   gtk_column_view_column_set_expand(column, TRUE);
 
   factory = gtk_signal_list_item_factory_new();
-  g_signal_connect(factory, "setup", G_CALLBACK(setup_cb), NULL);
+  g_signal_connect(factory, "setup", G_CALLBACK(setup_logged_cb), NULL);
   g_signal_connect(factory, "bind", G_CALLBACK(bind_call_cb), NULL);
   column = gtk_column_view_column_new("Call", factory);
   gtk_column_view_append_column(GTK_COLUMN_VIEW(widgets->logged_column_view), column);
@@ -716,7 +800,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
   gtk_column_view_column_set_expand(column, TRUE);
 
   factory = gtk_signal_list_item_factory_new();
-  g_signal_connect(factory, "setup", G_CALLBACK(setup_cb), NULL);
+  g_signal_connect(factory, "setup", G_CALLBACK(setup_logged_cb), NULL);
   g_signal_connect(factory, "bind", G_CALLBACK(bind_date_cb), NULL);
   column = gtk_column_view_column_new("Date", factory);
   gtk_column_view_append_column(GTK_COLUMN_VIEW(widgets->logged_column_view), column);
@@ -724,7 +808,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
   gtk_column_view_column_set_expand(column, TRUE);
 
   factory = gtk_signal_list_item_factory_new();
-  g_signal_connect(factory, "setup", G_CALLBACK(setup_cb), NULL);
+  g_signal_connect(factory, "setup", G_CALLBACK(setup_logged_cb), NULL);
   g_signal_connect(factory, "bind", G_CALLBACK(bind_utc_cb), NULL);
   column = gtk_column_view_column_new("UTC", factory);
   gtk_column_view_append_column(GTK_COLUMN_VIEW(widgets->logged_column_view), column);
@@ -732,7 +816,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
   gtk_column_view_column_set_expand(column, TRUE);
 
   factory = gtk_signal_list_item_factory_new();
-  g_signal_connect(factory, "setup", G_CALLBACK(setup_cb), NULL);
+  g_signal_connect(factory, "setup", G_CALLBACK(setup_logged_cb), NULL);
   g_signal_connect(factory, "bind", G_CALLBACK(bind_qrg_cb), NULL);
   column = gtk_column_view_column_new("QRG", factory);
   gtk_column_view_append_column(GTK_COLUMN_VIEW(widgets->logged_column_view), column);
@@ -740,7 +824,7 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
   gtk_column_view_column_set_expand(column, TRUE);
 
   factory = gtk_signal_list_item_factory_new();
-  g_signal_connect(factory, "setup", G_CALLBACK(setup_cb), NULL);
+  g_signal_connect(factory, "setup", G_CALLBACK(setup_logged_cb), NULL);
   g_signal_connect(factory, "bind", G_CALLBACK(bind_mode_cb), NULL);
   column = gtk_column_view_column_new("Mode", factory);
   gtk_column_view_append_column(GTK_COLUMN_VIEW(widgets->logged_column_view), column);
@@ -750,8 +834,25 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
   gtk_column_view_set_show_column_separators(GTK_COLUMN_VIEW(widgets->logged_column_view), TRUE);
   gtk_column_view_set_show_row_separators(GTK_COLUMN_VIEW(widgets->logged_column_view), TRUE);
 
-  /*Double click (or Enter) on a row opens the QSO editor*/
-  g_signal_connect(widgets->logged_column_view, "activate", G_CALLBACK(on_logged_row_activate), NULL);
+  /*Right click on a row opens the menu of the QSO*/
+  GSimpleAction *act_qso_edit = g_simple_action_new("qso_edit", G_VARIANT_TYPE_UINT64);
+  GSimpleAction *act_qso_qrz = g_simple_action_new("qso_qrz", G_VARIANT_TYPE_STRING);
+  g_signal_connect(act_qso_edit, "activate", G_CALLBACK(on_qso_edit_activate), NULL);
+  g_signal_connect(act_qso_qrz, "activate", G_CALLBACK(on_qso_qrz_activate), NULL);
+  g_action_map_add_action(G_ACTION_MAP(app), G_ACTION(act_qso_edit));
+  g_action_map_add_action(G_ACTION_MAP(app), G_ACTION(act_qso_qrz));
+
+  widgets->qso_popover = gtk_popover_menu_new_from_model(NULL);
+  gtk_popover_set_has_arrow(GTK_POPOVER(widgets->qso_popover), FALSE);
+  gtk_widget_set_halign(widgets->qso_popover, GTK_ALIGN_START);
+  gtk_widget_set_parent(widgets->qso_popover, widgets->logged_column_view);
+  g_signal_connect_swapped(widgets->logged_column_view, "destroy", G_CALLBACK(gtk_widget_unparent),
+                           widgets->qso_popover);
+
+  GtkGesture *right_click = gtk_gesture_click_new();
+  gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(right_click), GDK_BUTTON_SECONDARY);
+  g_signal_connect(right_click, "pressed", G_CALLBACK(on_logged_right_click), NULL);
+  gtk_widget_add_controller(widgets->logged_column_view, GTK_EVENT_CONTROLLER(right_click));
 
   // Build the station list store
   widgets->station_list_store = g_list_store_new(G_TYPE_OBJECT);
@@ -1003,6 +1104,17 @@ static void on_activate(GtkApplication *app, gpointer user_data) {
   g_action_map_add_action(G_ACTION_MAP(app), G_ACTION(act_upload_lotw));
   g_signal_connect_swapped(act_upload_eqsl, "activate", G_CALLBACK(on_upload_eqsl_activate), widgets);
   g_action_map_add_action(G_ACTION_MAP(app), G_ACTION(act_upload_eqsl));
+
+  /*QSL menu*/
+
+  GMenu *qsl_menu = g_menu_new();
+  GSimpleAction *act_qsl_labels = g_simple_action_new("qsl_labels", NULL);
+  g_menu_append(qsl_menu, "Print labels", "app.qsl_labels");
+  g_menu_append_submenu(menubar, "QSL", G_MENU_MODEL(qsl_menu));
+  g_object_unref(qsl_menu);
+
+  g_signal_connect_swapped(act_qsl_labels, "activate", G_CALLBACK(on_qsl_labels_activate), widgets);
+  g_action_map_add_action(G_ACTION_MAP(app), G_ACTION(act_qsl_labels));
 
   /*Help menu*/
   GSimpleAction *act_about = g_simple_action_new("about", NULL);
@@ -1909,6 +2021,13 @@ static void on_upload_lotw_activate(app_widgets_t *app_wdgts) {
   (void)app_wdgts;
 
   on_upload_lotw_window_activate(NULL, local_llog);
+}
+
+
+static void on_qsl_labels_activate(app_widgets_t *app_wdgts) {
+  (void)app_wdgts;
+
+  on_label_window_activate(NULL, local_llog);
 }
 
 
