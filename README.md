@@ -139,7 +139,7 @@ intentionally kept so you don't have to re-enter them between contacts.
 ## Following the rig with FLRIG
 
 llog connects directly to the XML-RPC server of FLRIG, FLDIGI is not needed for
-it. In **Edit → Preferences**, make sure **FLRIG connection** is ticked, and set
+it. In **Edit → Preferences → FLDIGI/FLRIG**, make sure **FLRIG connection** is ticked, and set
 the host and port of FLRIG (`localhost` and `12345` by default). FLRIG can be
 started or stopped at any time.
 
@@ -163,7 +163,7 @@ JTDX). It can be used together with the FLDIGI integration.
 
 1. In WSJT-X, open **File → Settings → Reporting**. Set **UDP Server** to
    `127.0.0.1` and **UDP Server port number** to `2237` (the defaults).
-2. In llog, open **Edit → Preferences** and make sure **WSJT-X listener** is
+2. In llog, open **Edit → Preferences → WSJT-X** and make sure **WSJT-X listener** is
    ticked, with the same address and port.
 
 While you work a station, llog follows WSJT-X: the QRG, mode, call, grid and

@@ -35,13 +35,10 @@ static void on_preferences_window_destroy(GtkWidget *widget, gpointer data);
 typedef struct {
   GtkWidget *window;
   GtkWidget *box;
-  GtkWidget *gpsd_host_label;
+  GtkWidget *notebook;
   GtkWidget *gpsd_host_entry;
-  GtkWidget *gpsd_port_label;
   GtkWidget *gpsd_port_entry;
-  GtkWidget *xml_rpc_host_label;
   GtkWidget *xml_rpc_host_entry;
-  GtkWidget *xml_rpc_port_label;
   GtkWidget *xml_rpc_port_entry;
   GtkWidget *button_box;
   GtkWidget *button_ok;
@@ -58,6 +55,58 @@ typedef struct {
 } app_widgets_t;
 
 static app_widgets_t *preferences_widgets = NULL;
+
+/*Appends a tab to the notebook, and returns the grid to put the settings in*/
+static GtkWidget *preferences_add_tab(GtkWidget *notebook, const char *title) {
+  GtkWidget *grid = gtk_grid_new();
+
+  gtk_grid_set_row_spacing(GTK_GRID(grid), 10);
+  gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
+  gtk_widget_set_margin_start(grid, 10);
+  gtk_widget_set_margin_end(grid, 10);
+  gtk_widget_set_margin_top(grid, 10);
+  gtk_widget_set_margin_bottom(grid, 10);
+
+  gtk_notebook_append_page(GTK_NOTEBOOK(notebook), grid, gtk_label_new(title));
+  return grid;
+}
+
+
+static void preferences_add_row(GtkWidget *grid, int row, const char *text, GtkWidget *widget) {
+  GtkWidget *label = gtk_label_new(text);
+
+  gtk_label_set_xalign(GTK_LABEL(label), 0);
+  gtk_grid_attach(GTK_GRID(grid), label, 0, row, 1, 1);
+  gtk_grid_attach(GTK_GRID(grid), widget, 1, row, 1, 1);
+}
+
+
+static GtkWidget *preferences_add_entry(GtkWidget *grid, int row, const char *text, const char *value) {
+  GtkWidget *entry = gtk_entry_new();
+
+  gtk_editable_set_text(GTK_EDITABLE(entry), value);
+  gtk_widget_set_hexpand(entry, TRUE);
+  preferences_add_row(grid, row, text, entry);
+  return entry;
+}
+
+
+static GtkWidget *preferences_add_port(GtkWidget *grid, int row, const char *text, uint64_t value) {
+  char port[PORT_LEN];
+
+  snprintf(port, PORT_LEN, "%lu", value);
+  return preferences_add_entry(grid, row, text, port);
+}
+
+
+static GtkWidget *preferences_add_check(GtkWidget *grid, int row, const char *text, bool value) {
+  GtkWidget *check = gtk_check_button_new();
+
+  gtk_check_button_set_active(GTK_CHECK_BUTTON(check), value);
+  preferences_add_row(grid, row, text, check);
+  return check;
+}
+
 
 void on_preferences_window_activate(GtkWidget *widget, gpointer data) {
   (void)widget;
@@ -81,99 +130,32 @@ void on_preferences_window_activate(GtkWidget *widget, gpointer data) {
   preferences_widgets->box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 15);
   gtk_window_set_child(GTK_WINDOW(preferences_widgets->window), preferences_widgets->box);
 
+  const llog_t *llog = preferences_widgets->llog;
   GtkWidget *grid;
 
-  grid = gtk_grid_new();
-  gtk_grid_set_row_spacing(GTK_GRID(grid), 10);
-  gtk_grid_set_column_spacing(GTK_GRID(grid), 10);
-  gtk_box_append(GTK_BOX(preferences_widgets->box), grid);
+  preferences_widgets->notebook = gtk_notebook_new();
+  gtk_widget_set_vexpand(preferences_widgets->notebook, TRUE);
+  gtk_box_append(GTK_BOX(preferences_widgets->box), preferences_widgets->notebook);
 
-  preferences_widgets->gpsd_host_label = gtk_label_new("GPSD Host:");
-  preferences_widgets->gpsd_host_entry = gtk_entry_new();
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->gpsd_host_label, 0, 0, 1, 1);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->gpsd_host_entry, 1, 0, 1, 1);
-  gtk_widget_set_hexpand(preferences_widgets->gpsd_host_entry, TRUE);
+  grid = preferences_add_tab(preferences_widgets->notebook, "General");
+  preferences_widgets->band_nr_check = preferences_add_check(grid, 0, "Band serial number:", llog->band_nr);
 
-  preferences_widgets->gpsd_port_label = gtk_label_new("GPSD Port:");
-  preferences_widgets->gpsd_port_entry = gtk_entry_new();
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->gpsd_port_label, 0, 1, 1, 1);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->gpsd_port_entry, 1, 1, 1, 1);
-  gtk_widget_set_hexpand(preferences_widgets->gpsd_port_entry, TRUE);
+  grid = preferences_add_tab(preferences_widgets->notebook, "GPSD");
+  preferences_widgets->gpsd_host_entry = preferences_add_entry(grid, 0, "GPSD Host:", llog->gpsd_host);
+  preferences_widgets->gpsd_port_entry = preferences_add_port(grid, 1, "GPSD Port:", llog->gpsd_port);
 
-  gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->gpsd_host_entry), preferences_widgets->llog->gpsd_host);
-  char port[PORT_LEN];
+  grid = preferences_add_tab(preferences_widgets->notebook, "FLDIGI/FLRIG");
+  preferences_widgets->xml_rpc_host_entry = preferences_add_entry(grid, 0, "FLDIGI XML-RPC Host:", llog->xmlrpc_host);
+  preferences_widgets->xml_rpc_port_entry = preferences_add_port(grid, 1, "FLDIGI XML-RPC Port:", llog->xmlrpc_port);
+  preferences_widgets->flrig_enabled_check = preferences_add_check(grid, 2, "FLRIG connection:", llog->flrig_enabled);
+  preferences_widgets->flrig_host_entry = preferences_add_entry(grid, 3, "FLRIG Host:", llog->flrig_host);
+  preferences_widgets->flrig_port_entry = preferences_add_port(grid, 4, "FLRIG Port:", llog->flrig_port);
 
-  snprintf(port, PORT_LEN, "%lu", preferences_widgets->llog->gpsd_port);
-  gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->gpsd_port_entry), port);
-
-  preferences_widgets->xml_rpc_host_label = gtk_label_new("FLDIGI XML-RPC Host:");
-  preferences_widgets->xml_rpc_host_entry = gtk_entry_new();
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->xml_rpc_host_label, 0, 2, 1, 1);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->xml_rpc_host_entry, 1, 2, 1, 1);
-  gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->xml_rpc_host_entry), preferences_widgets->llog->xmlrpc_host);
-
-  preferences_widgets->xml_rpc_port_label = gtk_label_new("FLDIGI XML-RPC Port:");
-  preferences_widgets->xml_rpc_port_entry = gtk_entry_new();
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->xml_rpc_port_label, 0, 3, 1, 1);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->xml_rpc_port_entry, 1, 3, 1, 1);
-  snprintf(port, PORT_LEN, "%lu", preferences_widgets->llog->xmlrpc_port);
-  gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->xml_rpc_port_entry), port);
-
-
-  GtkWidget *band_nr_label = gtk_label_new("Band serial number:");
-  gtk_grid_attach(GTK_GRID(grid), band_nr_label, 0, 4, 1, 1);
-
-  preferences_widgets->band_nr_check = gtk_check_button_new();
-  gtk_check_button_set_active(GTK_CHECK_BUTTON(preferences_widgets->band_nr_check),
-                            preferences_widgets->llog->band_nr);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->band_nr_check, 1, 4, 1, 1);
-
-  GtkWidget *wsjtx_enabled_label = gtk_label_new("WSJT-X listener:");
-  gtk_grid_attach(GTK_GRID(grid), wsjtx_enabled_label, 0, 5, 1, 1);
-  preferences_widgets->wsjtx_enabled_check = gtk_check_button_new();
-  gtk_check_button_set_active(GTK_CHECK_BUTTON(preferences_widgets->wsjtx_enabled_check),
-                              preferences_widgets->llog->wsjtx_enabled);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->wsjtx_enabled_check, 1, 5, 1, 1);
-
-  GtkWidget *wsjtx_addr_label = gtk_label_new("WSJT-X UDP Address:");
-  preferences_widgets->wsjtx_addr_entry = gtk_entry_new();
-  gtk_grid_attach(GTK_GRID(grid), wsjtx_addr_label, 0, 6, 1, 1);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->wsjtx_addr_entry, 1, 6, 1, 1);
-  gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->wsjtx_addr_entry), preferences_widgets->llog->wsjtx_addr);
-
-  GtkWidget *wsjtx_port_label = gtk_label_new("WSJT-X UDP Port:");
-  preferences_widgets->wsjtx_port_entry = gtk_entry_new();
-  gtk_grid_attach(GTK_GRID(grid), wsjtx_port_label, 0, 7, 1, 1);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->wsjtx_port_entry, 1, 7, 1, 1);
-  snprintf(port, PORT_LEN, "%lu", preferences_widgets->llog->wsjtx_port);
-  gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->wsjtx_port_entry), port);
-
-  GtkWidget *wsjtx_auto_log_label = gtk_label_new("WSJT-X auto log:");
-  gtk_grid_attach(GTK_GRID(grid), wsjtx_auto_log_label, 0, 8, 1, 1);
-  preferences_widgets->wsjtx_auto_log_check = gtk_check_button_new();
-  gtk_check_button_set_active(GTK_CHECK_BUTTON(preferences_widgets->wsjtx_auto_log_check),
-                              preferences_widgets->llog->wsjtx_auto_log);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->wsjtx_auto_log_check, 1, 8, 1, 1);
-
-  GtkWidget *flrig_enabled_label = gtk_label_new("FLRIG connection:");
-  gtk_grid_attach(GTK_GRID(grid), flrig_enabled_label, 0, 9, 1, 1);
-  preferences_widgets->flrig_enabled_check = gtk_check_button_new();
-  gtk_check_button_set_active(GTK_CHECK_BUTTON(preferences_widgets->flrig_enabled_check),
-                              preferences_widgets->llog->flrig_enabled);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->flrig_enabled_check, 1, 9, 1, 1);
-
-  GtkWidget *flrig_host_label = gtk_label_new("FLRIG Host:");
-  preferences_widgets->flrig_host_entry = gtk_entry_new();
-  gtk_grid_attach(GTK_GRID(grid), flrig_host_label, 0, 10, 1, 1);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->flrig_host_entry, 1, 10, 1, 1);
-  gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->flrig_host_entry), preferences_widgets->llog->flrig_host);
-
-  GtkWidget *flrig_port_label = gtk_label_new("FLRIG Port:");
-  preferences_widgets->flrig_port_entry = gtk_entry_new();
-  gtk_grid_attach(GTK_GRID(grid), flrig_port_label, 0, 11, 1, 1);
-  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->flrig_port_entry, 1, 11, 1, 1);
-  snprintf(port, PORT_LEN, "%lu", preferences_widgets->llog->flrig_port);
-  gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->flrig_port_entry), port);
+  grid = preferences_add_tab(preferences_widgets->notebook, "WSJT-X");
+  preferences_widgets->wsjtx_enabled_check = preferences_add_check(grid, 0, "WSJT-X listener:", llog->wsjtx_enabled);
+  preferences_widgets->wsjtx_addr_entry = preferences_add_entry(grid, 1, "WSJT-X UDP Address:", llog->wsjtx_addr);
+  preferences_widgets->wsjtx_port_entry = preferences_add_port(grid, 2, "WSJT-X UDP Port:", llog->wsjtx_port);
+  preferences_widgets->wsjtx_auto_log_check = preferences_add_check(grid, 3, "WSJT-X auto log:", llog->wsjtx_auto_log);
 
   preferences_widgets->button_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
   gtk_box_append(GTK_BOX(preferences_widgets->box), preferences_widgets->button_box);
