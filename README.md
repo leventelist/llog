@@ -36,6 +36,7 @@ file is kept where you want. This make it easy to integrate into your working or
 - **Duplicate QSO detection** with visual warning
 - **QRZ lookup** — click the Call button to open the browser
 - **FLDIGI integration** via XML-RPC (Get button populates fields from FLDIGI)
+- **FLRIG integration**: QRG, mode and power follow the rig
 - **WSJT-X integration** via its UDP messages, with optional automatic logging
 - **ADI, ADX, CSV export**
 - **Upload to World Radio League** via its API, without sending a QSO twice
@@ -125,13 +126,33 @@ You need Internet access for the aux database rebuild.
 | Get current UTC | Click the **UTC** button |
 | Insert nearest SOTA summit | Click the **Summit ref** button |
 | Look up a callsign on QRZ | Click the **Call** button |
-| Import data from FLDIGI | Click the **Get** button |
+| Import data from FLDIGI, or from the rig if FLDIGI is not running | Click the **Get** button |
 | Save the contact | Click the **Log** button |
 
 Right click a QSO in the list to edit it, or to look up its call on QRZ.
 
 Fields that are not cleared after logging (QRG, mode, power, summit ref) are
 intentionally kept so you don't have to re-enter them between contacts.
+
+---
+
+## Following the rig with FLRIG
+
+llog connects directly to the XML-RPC server of FLRIG, FLDIGI is not needed for
+it. In **Edit → Preferences**, make sure **FLRIG connection** is ticked, and set
+the host and port of FLRIG (`localhost` and `12345` by default). FLRIG can be
+started or stopped at any time.
+
+The QRG, mode and power are updated when they change on the rig. Otherwise they
+are left alone, so you can still edit them. The **Get** button reads them again
+when FLDIGI is not running.
+
+- In the data modes of the rig (such as DATA-U or PKT-L) the mode is left alone,
+  because the rig doesn't know if you are using, for example, PSK31 or OLIVIA.
+- RTTY needs a mode list that has it. If yours doesn't, rebuild it via
+  **Edit → Rebuild aux database**.
+- The power is the setting of the rig, not a measured value.
+- While WSJT-X is in use, llog takes the QRG and mode from WSJT-X instead.
 
 ---
 

@@ -161,6 +161,9 @@ typedef struct {
   char wsjtx_addr[FILE_LEN];           /*Address to listen on, may be a multicast group*/
   uint64_t wsjtx_port;
   bool wsjtx_auto_log;                 /*Log QSOs from WSJT-X without pressing Log*/
+  bool flrig_enabled;                  /*Follow the rig through flrig*/
+  char flrig_host[FILE_LEN];
+  uint64_t flrig_port;
   uint64_t station_id;
   sqlite3 *log_db;
   sqlite3 *aux_db;
@@ -266,6 +269,7 @@ int llog_get_log_file_path(char **path);
 int llog_open_db(void);
 void llog_shutdown(void);
 void llog_wsjtx_init(void);
+void llog_flrig_init(void);
 int llog_add_log_entries(void);
 int llog_add_station_entries(void);
 int llog_set_last_station_id(uint64_t id);

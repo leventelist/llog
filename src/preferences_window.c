@@ -51,6 +51,9 @@ typedef struct {
   GtkWidget *wsjtx_addr_entry;
   GtkWidget *wsjtx_port_entry;
   GtkWidget *wsjtx_auto_log_check;
+  GtkWidget *flrig_enabled_check;
+  GtkWidget *flrig_host_entry;
+  GtkWidget *flrig_port_entry;
   llog_t *llog;
 } app_widgets_t;
 
@@ -103,13 +106,13 @@ void on_preferences_window_activate(GtkWidget *widget, gpointer data) {
   snprintf(port, PORT_LEN, "%lu", preferences_widgets->llog->gpsd_port);
   gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->gpsd_port_entry), port);
 
-  preferences_widgets->xml_rpc_host_label = gtk_label_new("XML-RPC Host:");
+  preferences_widgets->xml_rpc_host_label = gtk_label_new("FLDIGI XML-RPC Host:");
   preferences_widgets->xml_rpc_host_entry = gtk_entry_new();
   gtk_grid_attach(GTK_GRID(grid), preferences_widgets->xml_rpc_host_label, 0, 2, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), preferences_widgets->xml_rpc_host_entry, 1, 2, 1, 1);
   gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->xml_rpc_host_entry), preferences_widgets->llog->xmlrpc_host);
 
-  preferences_widgets->xml_rpc_port_label = gtk_label_new("XML-RPC Port:");
+  preferences_widgets->xml_rpc_port_label = gtk_label_new("FLDIGI XML-RPC Port:");
   preferences_widgets->xml_rpc_port_entry = gtk_entry_new();
   gtk_grid_attach(GTK_GRID(grid), preferences_widgets->xml_rpc_port_label, 0, 3, 1, 1);
   gtk_grid_attach(GTK_GRID(grid), preferences_widgets->xml_rpc_port_entry, 1, 3, 1, 1);
@@ -151,6 +154,26 @@ void on_preferences_window_activate(GtkWidget *widget, gpointer data) {
   gtk_check_button_set_active(GTK_CHECK_BUTTON(preferences_widgets->wsjtx_auto_log_check),
                               preferences_widgets->llog->wsjtx_auto_log);
   gtk_grid_attach(GTK_GRID(grid), preferences_widgets->wsjtx_auto_log_check, 1, 8, 1, 1);
+
+  GtkWidget *flrig_enabled_label = gtk_label_new("FLRIG connection:");
+  gtk_grid_attach(GTK_GRID(grid), flrig_enabled_label, 0, 9, 1, 1);
+  preferences_widgets->flrig_enabled_check = gtk_check_button_new();
+  gtk_check_button_set_active(GTK_CHECK_BUTTON(preferences_widgets->flrig_enabled_check),
+                              preferences_widgets->llog->flrig_enabled);
+  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->flrig_enabled_check, 1, 9, 1, 1);
+
+  GtkWidget *flrig_host_label = gtk_label_new("FLRIG Host:");
+  preferences_widgets->flrig_host_entry = gtk_entry_new();
+  gtk_grid_attach(GTK_GRID(grid), flrig_host_label, 0, 10, 1, 1);
+  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->flrig_host_entry, 1, 10, 1, 1);
+  gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->flrig_host_entry), preferences_widgets->llog->flrig_host);
+
+  GtkWidget *flrig_port_label = gtk_label_new("FLRIG Port:");
+  preferences_widgets->flrig_port_entry = gtk_entry_new();
+  gtk_grid_attach(GTK_GRID(grid), flrig_port_label, 0, 11, 1, 1);
+  gtk_grid_attach(GTK_GRID(grid), preferences_widgets->flrig_port_entry, 1, 11, 1, 1);
+  snprintf(port, PORT_LEN, "%lu", preferences_widgets->llog->flrig_port);
+  gtk_editable_set_text(GTK_EDITABLE(preferences_widgets->flrig_port_entry), port);
 
   preferences_widgets->button_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
   gtk_box_append(GTK_BOX(preferences_widgets->box), preferences_widgets->button_box);
@@ -203,6 +226,16 @@ static void on_button_ok_clicked(GtkWidget *widget, gpointer data) {
   widgets->llog->wsjtx_enabled = gtk_check_button_get_active(GTK_CHECK_BUTTON(widgets->wsjtx_enabled_check));
   widgets->llog->wsjtx_auto_log = gtk_check_button_get_active(GTK_CHECK_BUTTON(widgets->wsjtx_auto_log_check));
 
+  host = gtk_editable_get_text(GTK_EDITABLE(widgets->flrig_host_entry));
+  port = gtk_editable_get_text(GTK_EDITABLE(widgets->flrig_port_entry));
+
+  g_strlcpy(widgets->llog->flrig_host, host, sizeof(widgets->llog->flrig_host));
+  val = strtoul(port, &endptr, 10);
+  if (endptr != port && *endptr == '\0' && val <= 65535) {
+    widgets->llog->flrig_port = val;
+  }
+  widgets->llog->flrig_enabled = gtk_check_button_get_active(GTK_CHECK_BUTTON(widgets->flrig_enabled_check));
+
   llog_save_config_file();
   main_window_update_txnr();
 
@@ -213,6 +246,7 @@ static void on_button_ok_clicked(GtkWidget *widget, gpointer data) {
   xml_client_init(widgets->llog->xmlrpc_host, widgets->llog->xmlrpc_port);
 
   llog_wsjtx_init();
+  llog_flrig_init();
 
   on_button_cancel_clicked(widget, data); // Close the window
 }

@@ -36,6 +36,7 @@
 #include "position.h"
 #include "xml_client.h"
 #include "wsjtx_client.h"
+#include "flrig_client.h"
 #include "llog_config.h"
 #include "secret_store.h"
 
@@ -102,6 +103,9 @@ static config_attribute_t llog_ca[] = {
   { "wsjtx_addr", CONFIG_String, llog.wsjtx_addr },
   { "wsjtx_port", CONFIG_ULLInteger, &llog.wsjtx_port },
   { "wsjtx_auto_log", CONFIG_Boolean, &llog.wsjtx_auto_log },
+  { "flrig_enabled", CONFIG_Boolean, &llog.flrig_enabled },
+  { "flrig_host", CONFIG_String, llog.flrig_host },
+  { "flrig_port", CONFIG_ULLInteger, &llog.flrig_port },
   { NULL, CONFIG_Unused, NULL }
 };
 
@@ -130,6 +134,10 @@ llog_t *llog_set_default(void) {
   sprintf(llog.wsjtx_addr, WSJTX_DEFAULT_ADDR);
   llog.wsjtx_port = WSJTX_DEFAULT_PORT;
   llog.wsjtx_auto_log = false;
+
+  llog.flrig_enabled = true;
+  sprintf(llog.flrig_host, FLRIG_DEFAULT_HOST);
+  llog.flrig_port = FLRIG_DEFAULT_PORT;
 
   llog.force_generate_aux_db = false;
 
@@ -199,6 +207,7 @@ llog_t *llog_init() {
   xml_client_init(llog.xmlrpc_host, llog.xmlrpc_port);
 
   llog_wsjtx_init();
+  llog_flrig_init();
 
 out:
   return &llog;
@@ -550,6 +559,7 @@ void llog_shutdown(void) {
   db_close(&llog);
   xml_client_shutdown();
   wsjtx_client_shutdown();
+  flrig_client_shutdown();
 }
 
 
@@ -558,5 +568,14 @@ void llog_wsjtx_init(void) {
   wsjtx_client_shutdown();
   if (llog.wsjtx_enabled) {
     wsjtx_client_init(llog.wsjtx_addr, llog.wsjtx_port, main_window_wsjtx_status, main_window_wsjtx_qso_logged);
+  }
+}
+
+
+/*(Re)starts polling flrig according to the settings*/
+void llog_flrig_init(void) {
+  flrig_client_shutdown();
+  if (llog.flrig_enabled) {
+    flrig_client_init(llog.flrig_host, llog.flrig_port, main_window_flrig_status);
   }
 }

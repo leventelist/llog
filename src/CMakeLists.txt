@@ -18,6 +18,7 @@ set(SOURCES
 	export_window.c
 	xml_client.c
 	wsjtx_client.c
+	flrig_client.c
 	upload.c
 	wrl_window.c
 	lotw_window.c

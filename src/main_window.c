@@ -475,6 +475,7 @@ static void set_static_data(void);
 static void on_activate(GtkApplication *app, gpointer user_data);
 static void on_log_btn_clicked(void);
 static void on_get_btn_clicked(void);
+static void flrig_get_all(void);
 static void on_edit_preferences_activate(app_widgets_t *app_wdgts);
 static void on_edit_log_db_activate(app_widgets_t *app_wdgts);
 static void on_edit_station_activate(app_widgets_t *app_wdgts);
@@ -1557,7 +1558,9 @@ static void on_get_btn_clicked(void) {
     gtk_entry_buffer_insert_text(widgets->log_entry_buffers[llog_entry_qrg], 0, qrg_str, -1);
     g_free(qrg_str);
   } else {
+    /*FLDIGI is not running, so ask the rig*/
     printf("Error getting frequency\n");
+    flrig_get_all();
   }
 
   ret = xml_client_fldigi_get_call(buff);
@@ -1648,61 +1651,89 @@ static void on_get_btn_clicked(void) {
 
 
 
-/*WSJT-X*/
-
-/*The last Status message, so only what changed in WSJT-X overwrites the entries*/
-static wsjtx_status_t last_wsjtx_status;
+/*Entries set by the radio programs (WSJT-X and flrig)*/
 
 /*Not blocking the changed handler, so it keeps log_entry_data in sync like typing would*/
-static void wsjtx_set_entry(enum llog_entry_pos pos, const char *text) {
+static void radio_set_entry(enum llog_entry_pos pos, const char *text) {
   gtk_entry_buffer_delete_text(widgets->log_entry_buffers[pos], 0, -1);
   gtk_entry_buffer_insert_text(widgets->log_entry_buffers[pos], 0, text, -1);
 }
 
-static void wsjtx_set_qrg(double qrg) {
+static void radio_set_qrg(double qrg) {
   gchar *qrg_str = g_strdup_printf("%.6f", qrg);
 
-  wsjtx_set_entry(llog_entry_qrg, qrg_str);
+  radio_set_entry(llog_entry_qrg, qrg_str);
   g_free(qrg_str);
+}
+
+/*Selecting a mode resets the RSTs, so only do it if it really changes*/
+static void radio_select_mode_at(guint pos) {
+  GtkDropDown *dropdown = GTK_DROP_DOWN(widgets->log_entries[llog_entry_mode]);
+
+  if (gtk_drop_down_get_selected(dropdown) != pos) {
+    gtk_drop_down_set_selected(dropdown, pos);
+  }
+}
+
+/*Selects the mode with exactly this name*/
+static gboolean radio_select_mode(const char *name) {
+  GListModel *modes = G_LIST_MODEL(widgets->mode_list_store);
+  guint n_modes = g_list_model_get_n_items(modes);
+
+  for (guint i = 0; i < n_modes; i++) {
+    ModeEntry *mode = g_list_model_get_item(modes, i);
+    gboolean match = mode->name != NULL && g_ascii_strcasecmp(mode->name, name) == 0;
+
+    g_object_unref(mode);
+    if (match) {
+      radio_select_mode_at(i);
+      return TRUE;
+    }
+  }
+  return FALSE;
+}
+
+
+/*WSJT-X*/
+
+/*WSJT-X sends a Status message at least at every Tx/Rx turn while it is in use*/
+#define WSJTX_ACTIVE_US (120 * G_USEC_PER_SEC)
+
+/*The last Status message, so only what changed in WSJT-X overwrites the entries*/
+static wsjtx_status_t last_wsjtx_status;
+static gint64 last_wsjtx_time = 0;    /*Monotonic time of any WSJT-X message, 0 if there was none*/
+
+static gboolean wsjtx_is_active(void) {
+  return last_wsjtx_time != 0 && g_get_monotonic_time() - last_wsjtx_time < WSJTX_ACTIVE_US;
 }
 
 /*Exact match first, then the first mode starting with the name (JT65 -> JT65A)*/
 static gboolean wsjtx_select_mode(const char *name) {
   GListModel *modes = G_LIST_MODEL(widgets->mode_list_store);
   guint n_modes = g_list_model_get_n_items(modes);
-  guint found = GTK_INVALID_LIST_POSITION;
   size_t name_len = strlen(name);
 
   if (name_len == 0) {
     return FALSE;
   }
 
-  for (guint i = 0; i < n_modes && found == GTK_INVALID_LIST_POSITION; i++) {
+  if (radio_select_mode(name)) {
+    return TRUE;
+  }
+
+  for (guint i = 0; i < n_modes; i++) {
     ModeEntry *mode = g_list_model_get_item(modes, i);
-    if (mode->name != NULL && g_ascii_strcasecmp(mode->name, name) == 0) {
-      found = i;
-    }
+    gboolean match = mode->name != NULL && g_ascii_strncasecmp(mode->name, name, name_len) == 0;
+
     g_object_unref(mode);
-  }
-
-  for (guint i = 0; i < n_modes && found == GTK_INVALID_LIST_POSITION; i++) {
-    ModeEntry *mode = g_list_model_get_item(modes, i);
-    if (mode->name != NULL && g_ascii_strncasecmp(mode->name, name, name_len) == 0) {
-      found = i;
+    if (match) {
+      radio_select_mode_at(i);
+      return TRUE;
     }
-    g_object_unref(mode);
   }
 
-  if (found == GTK_INVALID_LIST_POSITION) {
-    printf("WSJT-X: mode %s is not in the mode list\n", name);
-    return FALSE;
-  }
-
-  /*Selecting a mode resets the RSTs, so only do it if it really changes*/
-  if (gtk_drop_down_get_selected(GTK_DROP_DOWN(widgets->log_entries[llog_entry_mode])) != found) {
-    gtk_drop_down_set_selected(GTK_DROP_DOWN(widgets->log_entries[llog_entry_mode]), found);
-  }
-  return TRUE;
+  printf("WSJT-X: mode %s is not in the mode list\n", name);
+  return FALSE;
 }
 
 static void wsjtx_select_mode_with_sub_mode(const char *mode, const char *sub_mode) {
@@ -1723,6 +1754,8 @@ void main_window_wsjtx_status(const wsjtx_status_t *status) {
     return;
   }
 
+  last_wsjtx_time = g_get_monotonic_time();
+
   /*Mode first: changing it resets the reports*/
   if (strcmp(status->mode, last_wsjtx_status.mode) != 0 ||
       strcmp(status->sub_mode, last_wsjtx_status.sub_mode) != 0) {
@@ -1730,20 +1763,20 @@ void main_window_wsjtx_status(const wsjtx_status_t *status) {
   }
 
   if (status->qrg > 0 && status->qrg != last_wsjtx_status.qrg) {
-    wsjtx_set_qrg(status->qrg);
+    radio_set_qrg(status->qrg);
   }
 
   /*Empty fields mean WSJT-X cleared them; keep what is in the entries*/
   if (status->dx_call[0] != '\0' && strcmp(status->dx_call, last_wsjtx_status.dx_call) != 0) {
-    wsjtx_set_entry(llog_entry_call, status->dx_call);
+    radio_set_entry(llog_entry_call, status->dx_call);
   }
 
   if (status->dx_grid[0] != '\0' && strcmp(status->dx_grid, last_wsjtx_status.dx_grid) != 0) {
-    wsjtx_set_entry(llog_entry_qra, status->dx_grid);
+    radio_set_entry(llog_entry_qra, status->dx_grid);
   }
 
   if (status->report[0] != '\0' && strcmp(status->report, last_wsjtx_status.report) != 0) {
-    wsjtx_set_entry(llog_entry_txrst, status->report);
+    radio_set_entry(llog_entry_txrst, status->report);
   }
 
   last_wsjtx_status = *status;
@@ -1758,49 +1791,118 @@ void main_window_wsjtx_qso_logged(const wsjtx_qso_t *qso) {
     return;
   }
 
+  last_wsjtx_time = g_get_monotonic_time();
   printf("WSJT-X: QSO logged with %s\n", qso->dx_call);
 
   /*Mode first: changing it resets the reports*/
   wsjtx_select_mode(qso->mode);
 
   if (qso->qrg > 0) {
-    wsjtx_set_qrg(qso->qrg);
+    radio_set_qrg(qso->qrg);
   }
 
   /*Setting the call also sets the time to now and checks for DUP; the QSO time is set after it*/
-  wsjtx_set_entry(llog_entry_call, qso->dx_call);
+  radio_set_entry(llog_entry_call, qso->dx_call);
 
   gmtime_r(&qso->time_on, &bdt);
   strftime(buff, sizeof(buff), "%Y-%m-%d", &bdt);
-  wsjtx_set_entry(llog_entry_date, buff);
+  radio_set_entry(llog_entry_date, buff);
   strftime(buff, sizeof(buff), "%H%M", &bdt);
-  wsjtx_set_entry(llog_entry_utc, buff);
+  radio_set_entry(llog_entry_utc, buff);
 
-  wsjtx_set_entry(llog_entry_txrst, qso->report_sent);
-  wsjtx_set_entry(llog_entry_rxrst, qso->report_rcvd);
-  wsjtx_set_entry(llog_entry_qra, qso->dx_grid);
+  radio_set_entry(llog_entry_txrst, qso->report_sent);
+  radio_set_entry(llog_entry_rxrst, qso->report_rcvd);
+  radio_set_entry(llog_entry_qra, qso->dx_grid);
 
   /*Optional fields in WSJT-X: don't wipe what the user typed*/
   if (qso->name[0] != '\0') {
-    wsjtx_set_entry(llog_entry_name, qso->name);
+    radio_set_entry(llog_entry_name, qso->name);
   }
   if (qso->power[0] != '\0') {
-    wsjtx_set_entry(llog_entry_power, qso->power);
+    radio_set_entry(llog_entry_power, qso->power);
   }
   if (qso->comment[0] != '\0') {
-    wsjtx_set_entry(llog_entry_comment, qso->comment);
+    radio_set_entry(llog_entry_comment, qso->comment);
   }
   if (qso->exchange_sent[0] != '\0') {
-    wsjtx_set_entry(llog_entry_txextra, qso->exchange_sent);
+    radio_set_entry(llog_entry_txextra, qso->exchange_sent);
   }
   if (qso->exchange_rcvd[0] != '\0') {
-    wsjtx_set_entry(llog_entry_rxextra, qso->exchange_rcvd);
+    radio_set_entry(llog_entry_rxextra, qso->exchange_rcvd);
   }
 
   if (local_llog->wsjtx_auto_log) {
     on_log_btn_clicked();
   }
 }
+
+/*FLRIG*/
+
+/*The last status, so only what changed on the rig overwrites the entries*/
+static flrig_status_t last_flrig_status;
+
+static void flrig_set_mode(const char *mode) {
+  if (mode[0] != '\0' && !radio_select_mode(mode)) {
+    printf("FLRIG: mode %s is not in the mode list\n", mode);
+  }
+}
+
+static void flrig_set_power(int power) {
+  gchar *power_str = g_strdup_printf("%d", power);
+
+  radio_set_entry(llog_entry_power, power_str);
+  g_free(power_str);
+}
+
+
+/*Called after every poll*/
+void main_window_flrig_status(const flrig_status_t *status) {
+  /*Starting up. The next poll gets here again.*/
+  if (widgets == NULL || g_list_model_get_n_items(G_LIST_MODEL(widgets->mode_list_store)) == 0) {
+    return;
+  }
+
+  /*Keep the values, so nothing is overwritten if flrig comes back with the same ones*/
+  if (!status->connected) {
+    last_flrig_status.connected = false;
+    return;
+  }
+
+  /*WSJT-X knows the real mode, and may shift the VFO while transmitting*/
+  if (!wsjtx_is_active()) {
+    /*Mode first: changing it resets the reports*/
+    if (strcmp(status->mode, last_flrig_status.mode) != 0) {
+      flrig_set_mode(status->mode);
+    }
+    if (status->qrg > 0 && status->qrg != last_flrig_status.qrg) {
+      radio_set_qrg(status->qrg);
+    }
+  }
+
+  if (status->power > 0 && status->power != last_flrig_status.power) {
+    flrig_set_power(status->power);
+  }
+
+  last_flrig_status = *status;
+}
+
+
+/*Get button: take everything from the rig, even if it has not changed*/
+static void flrig_get_all(void) {
+  if (!last_flrig_status.connected) {
+    return;
+  }
+  if (!wsjtx_is_active()) {
+    flrig_set_mode(last_flrig_status.mode);
+  }
+  if (last_flrig_status.qrg > 0) {
+    radio_set_qrg(last_flrig_status.qrg);
+  }
+  if (last_flrig_status.power > 0) {
+    flrig_set_power(last_flrig_status.power);
+  }
+}
+
 
 static void on_log_btn_clicked(void) {
   int ret;
@@ -2046,6 +2148,9 @@ static void on_reload_activate(GMenuItem *menuitem, app_widgets_t *app_wdgts) {
   llog_open_db();
   xml_client_init(local_llog->xmlrpc_host, local_llog->xmlrpc_port);
   llog_wsjtx_init();
+  llog_flrig_init();
+  /*Reloading the mode list drops the selection, so take everything from the rig again*/
+  memset(&last_flrig_status, 0, sizeof(last_flrig_status));
   llog_load_static_data(&log_entry_data);
   set_static_data();
   position_init(local_llog->gpsd_host, local_llog->gpsd_port, main_window_update_position_labels);
